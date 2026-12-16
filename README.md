@@ -1,0 +1,84 @@
+# Macroeconomía Argentina
+
+Dashboard en Python para estudiar la coyuntura argentina y la evolución de las expectativas del mercado. Usa BCRA, INDEC y la Secretaría de Hacienda, con fuentes y transformaciones identificadas en el tablero.
+
+## Abrir localmente
+
+Python 3.11 o superior. Desde la carpeta del proyecto:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+La app inicia con la copia de datos incluida. Para descargar y verificar una copia nueva:
+
+```powershell
+.\.venv\Scripts\python.exe datos.py
+.\.venv\Scripts\python.exe verificar.py
+```
+
+La actualización conserva la copia anterior hasta completar la descarga y las validaciones. Cada serie muestra el último período disponible y su cobertura. La fecha de descarga también aparece en la cabecera.
+
+## Lectura del dashboard
+
+- **Panorama** reúne inflación, actividad, dólar, tasas y reservas, con acceso a los temas.
+- **Precios e inflación** muestra nivel general, núcleo, regulados y estacionales. Compara inflación interanual con el ritmo mensual y trimestral anualizado. Precios relativos permite elegir un mes base y comparar divisiones, categorías y bienes o servicios frente a la canasta.
+- **Tipo de cambio y reservas** relaciona cambio nominal, ITCRM, reservas brutas y movimientos identificados.
+- **Tasas** muestra captación, costo del crédito y mercado interbancario en TNA.
+- **Dinero y depósitos** y **Crédito** permiten comparar saldos nominales, saldos reales, crecimiento real interanual y porcentaje del PIB.
+- **Actividad y empleo** integra EMAE, PIB, empleo, participación, desocupación, industria y construcción.
+- **Comercio exterior** muestra valores, saldos y variaciones interanuales. Los valores corrientes reflejan precios y cantidades.
+- **Finanzas públicas** compara resultado primario y financiero en pesos corrientes, pesos constantes y porcentaje del PIB.
+- **REM** comienza con una lectura breve de la próxima inflación mensual, dólar y TAMAR, las revisiones de la senda y el escenario anual. Ediciones, revisiones y errores históricos permiten profundizar.
+
+Los gráficos abren con toda la historia publicada de la serie. Se puede hacer zoom y explorar un rango en la vista de series. Las transformaciones reales empiezan donde comienza el IPC nacional comparable, en diciembre de 2016.
+
+## Criterios económicos
+
+### Nominal, real y PIB
+
+Los saldos mensuales usan la última observación de un mes cerrado. Para expresarlos en pesos constantes se multiplica el saldo por IPC del mes base dividido por IPC del mes del saldo. Para fiscal se deflacta cada flujo mensual antes de sumar los doce meses.
+
+El INDEC publica el PIB trimestral **anualizado**. El PIB de los últimos doce meses se obtiene promediando los cuatro trimestres anualizados. El crédito/PIB usa el saldo al cierre de trimestre dividido por ese flujo de doce meses. Los cocientes fiscales usan flujos nominales de los mismos doce meses.
+
+Esta versión corrige un error del denominador anterior, que sumaba cuatro PIB anualizados. Los cocientes anteriores quedaban divididos por cuatro.
+
+[Metodología de Cuentas Nacionales del INDEC](https://www.indec.gob.ar/ftp/cuadros/publicaciones/indicadores_coyuntura_fichas_2025.pdf)
+
+### Precios
+
+Precio relativo = 100 × (índice del rubro / IPC general) del mes dividido por el mismo cociente en el mes base. Un valor de 110 equivale a un encarecimiento del rubro frente a la canasta de 10 % desde la base.
+
+La inflación mensual anualizada eleva el cambio mensual a la potencia 12. La tasa de tres meses anualizada eleva el cambio acumulado trimestral a la potencia 4. Son equivalencias de ritmo bajo repetición de ese cambio.
+
+### REM
+
+Se conservan el mes de la encuesta, el período objetivo y el grupo de participantes. La revisión compara el mismo objetivo entre encuestas. El error es mediana menos observado, usando la última versión publicada del observado.
+
+Para dólar y tasas se usa el promedio de días publicados del mes, con al menos 15 observaciones y presencia de datos del mes siguiente. Los horizontes negativos quedan fuera de los errores. Si varias encuestas corresponden al mismo horizonte trimestral o anual, el mapa muestra el error medio e informa la cantidad.
+
+La banda P10–P90 representa dispersión entre respuestas. La composición del Top 10 puede variar según edición y variable. Las combinaciones contradictorias del histórico se identifican en la metodología.
+
+## GitHub y Render
+
+El proyecto puede subirse como raíz de un repositorio GitHub con `datos.json` incluido. `render.yaml` configura el servicio Python, el puerto asignado por Render y el chequeo de salud.
+
+1. Crear el repositorio y subir estos archivos.
+2. En Render, crear un Blueprint desde ese repositorio y revisar el servicio propuesto antes de desplegar.
+3. La app se sirve desde la copia versionada. Para actualizar, ejecutar `datos.py`, luego `verificar.py` y subir `datos.json`. El despliegue toma la nueva copia al reconstruirse.
+
+También se puede crear el Web Service manualmente:
+
+- Build command: `pip install -r requirements.txt`
+- Start command: `python -m streamlit run app.py --server.address 0.0.0.0 --server.port $PORT --server.headless true`
+- Health check: `/_stcore/health`
+
+## Fuentes
+
+- [BCRA · APIs](https://www.bcra.gob.ar/apis-banco-central/)
+- [INDEC · IPC nacional y aperturas](https://www.indec.gob.ar/Nivel4/Tema/3/5/31)
+- [API de Series de Tiempo](https://datos.gob.ar/es/apis)
+- [BCRA · REM](https://www.bcra.gob.ar/relevamiento-expectativas-mercado-rem/)
+- [Render · configuración Blueprint](https://render.com/docs/blueprint-spec)
