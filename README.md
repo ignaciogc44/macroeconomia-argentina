@@ -2,7 +2,9 @@
 
 **Lic. José Ignacio González Cabañas** · Análisis económico, desarrollo y visualización de datos.
 
-[Repositorio del proyecto](https://github.com/ignaciogc44/macroeconomia-argentina) · [Capturas del tablero](informe-completo.png)
+[Ver tablero online](https://macroeconomia-argentina.onrender.com/) · [Repositorio del proyecto](https://github.com/ignaciogc44/macroeconomia-argentina) · [Capturas del tablero](informe-completo.png)
+
+Publicado en el plan gratuito de Render. Después de un período de inactividad, la primera apertura puede demorar alrededor de un minuto.
 
 Dashboard en Python para estudiar la coyuntura argentina y la evolución de las expectativas del mercado. Usa BCRA, INDEC y la Secretaría de Hacienda, con fuentes y transformaciones identificadas en el tablero.
 
@@ -71,7 +73,7 @@ El proyecto puede subirse como raíz de un repositorio GitHub con `datos.json` i
 
 1. Crear el repositorio y subir estos archivos.
 2. En Render, crear un Blueprint desde ese repositorio y revisar el servicio propuesto antes de desplegar.
-3. La app se sirve desde la copia versionada. Para actualizar, ejecutar `datos.py`, luego `verificar.py` y subir `datos.json`. El despliegue toma la nueva copia al reconstruirse.
+3. El servicio actual usa la URL pública del repositorio. Tras subir cambios, usar Manual Deploy → Deploy latest commit en Render. La app se sirve desde la copia versionada. Para actualizar, ejecutar `datos.py`, luego `verificar.py` y subir `datos.json`. El despliegue toma la nueva copia al reconstruirse.
 
 También se puede crear el Web Service manualmente:
 
