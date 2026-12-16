@@ -1,5 +1,9 @@
 # Macroeconomía Argentina
 
+**Lic. José Ignacio González Cabañas** · Análisis económico, desarrollo y visualización de datos.
+
+[Repositorio del proyecto](https://github.com/ignaciogc44/macroeconomia-argentina) · [Capturas del tablero](informe-completo.png)
+
 Dashboard en Python para estudiar la coyuntura argentina y la evolución de las expectativas del mercado. Usa BCRA, INDEC y la Secretaría de Hacienda, con fuentes y transformaciones identificadas en el tablero.
 
 ## Abrir localmente

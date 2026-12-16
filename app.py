@@ -701,8 +701,9 @@ indices = indices.sort_index()
 
 st.markdown(
     f'<header class="appbar"><div class="appbar-brand"><span class="appmark">{icono("grafico")}</span>'
-    '<div><h1>Macroeconomía Argentina</h1><div class="appbar-subtitle">Indicadores y expectativas · BCRA e INDEC</div></div>'
-    f'</div><div class="appbar-meta">{icono("calendario")} Datos descargados el {pd.Timestamp(corte):%d/%m/%Y}</div></header>',
+    '<div><h1>Macroeconomía Argentina</h1><div class="appbar-subtitle">Lic. José Ignacio González Cabañas</div></div>'
+    f'</div><div class="appbar-meta"><span>Actualizado el {pd.Timestamp(corte):%d/%m/%Y}</span>'
+    '<span>BCRA · INDEC · Secretaría de Hacienda</span></div></header>',
     unsafe_allow_html=True,
 )
 with st.container(key="navegacion"):
