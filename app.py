@@ -17,6 +17,12 @@ st.html(Path(__file__).with_name("editorial.css"))
 MESES = "ene feb mar abr may jun jul ago sep oct nov dic".split()
 ACCENT = "#f34b18"
 INK = "#171c23"
+PERIODOS_GRAFICO = {"6 meses": 6, "1 año": 12, "3 años": 36, "5 años": 60, "Histórico": None}
+NAV_LABELS = {
+    PRECIOS: "Precios", CAMBIO: "Cambio y reservas", TASAS: "Tasas", DINERO: "Dinero y depósitos",
+    CREDITO: "Crédito", ACTIVIDAD: "Actividad y empleo", EXTERNO: "Comercio exterior",
+    FISCAL: "Finanzas públicas",
+}
 ICONOS = {
     "grafico": '<path d="M3 3v18h18M7 15l4-5 4 3 6-7M17 6h4v4"/>',
     "calendario": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18M7 15h3M14 15h3"/>',
@@ -63,9 +69,29 @@ def cargar(_ruta, modificacion):
     return datos["descarga"], series, rem, datos.get("rem_conflictos", []), datos.get("ipc_aperturas")
 
 
-def estilo(figura, unidad, leyenda=False):
+def recorte_grafico(tabla):
+    """Limita sólo la visualización, después de efectuar todas las transformaciones."""
+    meses = PERIODOS_GRAFICO[st.session_state.get("periodo_macro", "1 año")]
+    if meses is None or tabla.empty:
+        return tabla
+    ultimo = tabla.index.max()
+    inicio = ultimo - pd.DateOffset(months=meses)
+    return tabla.loc[tabla.index >= inicio]
+
+
+def escala_visual(tabla, unidad):
+    """Presenta saldos grandes en billones de pesos sin alterar el dato exportado."""
+    if unidad.lower().startswith(("millones de ars", "millones ars")):
+        maximo = tabla.abs().max().max() if isinstance(tabla, pd.DataFrame) else tabla.abs().max()
+        if pd.notna(maximo) and maximo >= 1_000_000:
+            unidad_nueva = "Billones de ARS" + unidad[len("millones de ARS") if unidad.lower().startswith("millones de ars") else len("millones ARS"):]
+            return tabla / 1_000_000, unidad_nueva
+    return tabla, unidad
+
+
+def estilo(figura, unidad, leyenda=False, altura=286):
     figura.update_layout(
-        template="plotly_white", height=246, margin=dict(l=8, r=22, t=12, b=52 if leyenda else 26),
+        template="plotly_white", height=altura, margin=dict(l=8, r=22, t=14, b=62 if leyenda else 34),
         paper_bgcolor="white", plot_bgcolor="white",
         font=dict(color=INK, family="Arial, Helvetica, sans-serif", size=12),
         separators=",.", hovermode="x unified", yaxis_title=unidad,
@@ -74,25 +100,30 @@ def estilo(figura, unidad, leyenda=False):
     figura.update_xaxes(showgrid=False, showline=True, linecolor="#bdbeba", nticks=7,
                        tickformat="%m/%Y", tickfont=dict(color="#65707b", size=11))
     figura.update_yaxes(gridcolor="#e8e8e5", zerolinecolor="#bdbeba", automargin=True,
-                       tickfont=dict(color="#65707b", size=11), nticks=5)
+                       tickfont=dict(color="#65707b", size=12), nticks=5, tickformat=",.2~f", separatethousands=True)
     return figura
 
 
-def linea(tabla, clave):
+def linea(tabla, clave, recortar=True, altura=286):
     ficha = SERIES[clave]
-    trazo = go.Scatter(x=tabla.fecha, y=tabla.valor, name=ficha.nombre, mode="lines+markers" if ficha.frecuencia != "D" else "lines",
-                       line=dict(color=ACCENT, width=2.8), marker=dict(size=6),
-                       hovertemplate=f"%{{y:,.{ficha.decimales}f}} {ficha.unidad}<extra></extra>")
-    figura = estilo(go.Figure(trazo), ficha.unidad)
-    return figura
+    valores = tabla.set_index("fecha").valor
+    if recortar:
+        valores = recorte_grafico(valores)
+    valores, unidad = escala_visual(valores, ficha.unidad)
+    decimales = 2 if unidad.startswith("Billones") else ficha.decimales
+    trazo = go.Scatter(x=valores.index, y=valores, name=ficha.nombre,
+                       mode="lines+markers" if ficha.frecuencia != "D" and len(valores) <= 40 else "lines",
+                       line=dict(color=ACCENT, width=2.8), marker=dict(size=5),
+                       hovertemplate=f"%{{y:,.{decimales}f}} {unidad}<extra></extra>")
+    return estilo(go.Figure(trazo), unidad, altura=altura)
 
 
 def mostrar(figura, clave):
     st.plotly_chart(figura, key=clave, width="stretch", config={"displaylogo": False})
 
 
-def descarga(tabla, archivo):
-    st.download_button("Descargar CSV", tabla.to_csv(index=False).encode("utf-8-sig"), archivo, "text/csv",
+def descarga(tabla, archivo, historico=False):
+    st.download_button("Descargar CSV histórico" if historico else "Descargar CSV", tabla.to_csv(index=False).encode("utf-8-sig"), archivo, "text/csv",
                        icon=":material/download:", key=archivo)
 
 
@@ -114,16 +145,49 @@ def unidad_cambio(unidad):
     return "p.p." if unidad.startswith("%") else unidad
 
 
+def mini_tendencia(tabla, frecuencia):
+    """Trazo compacto de las últimas observaciones; no codifica bueno/malo por color."""
+    import math
+    cantidad = {"D": 22, "M": 12, "Q": 8}.get(frecuencia, 8)
+    serie = tabla.valor.dropna().tail(cantidad).tolist()
+    if len(serie) < 2:
+        return ""
+    bajo, alto = min(serie), max(serie)
+    ancho, alto_px = 104, 28
+    puntos = [(2 + i * (ancho - 4) / (len(serie) - 1),
+               2 + (alto_px - 4) * (1 - (v - bajo) / (alto - bajo)) if alto != bajo else alto_px / 2)
+              for i, v in enumerate(serie)]
+    segmentos = []
+    for (x1, y1), (x2, y2) in zip(puntos, puntos[1:]):
+        dx, dy = x2 - x1, y2 - y1
+        longitud = math.hypot(dx, dy)
+        angulo = math.degrees(math.atan2(dy, dx))
+        segmentos.append(f'<i style="left:{x1:.2f}px;top:{y1:.2f}px;width:{longitud:.2f}px;transform:rotate({angulo:.2f}deg)"></i>')
+    x, y = puntos[-1]
+    segmentos.append(f'<b style="left:{x:.2f}px;top:{y:.2f}px"></b>')
+    titulo = f"Últimas {len(serie)} observaciones: {numero(serie[0], 2)} a {numero(serie[-1], 2)}"
+    return f'<span class="metric-spark" role="img" aria-label="{escape(titulo)}" title="{escape(titulo)}">{"".join(segmentos)}</span>'
+
+
 def tarjeta(clave, tabla):
     ficha = SERIES[clave]
     ultimo = tabla.iloc[-1]
     fecha = fecha_serie(ultimo.fecha, ficha.frecuencia)
     iconos = {"ipc": "porcentaje", "dolar": "dolar", "reservas": "banco", "tamar": "porcentaje", "emae": "actividad"}
     valor = numero(ultimo.valor, ficha.decimales) + (" %" if ficha.unidad.startswith("%") else "")
+    cambio = "Sin observación previa"
+    if len(tabla) >= 2:
+        anterior = tabla.iloc[-2]
+        delta = ultimo.valor - anterior.valor
+        unidad_delta = unidad_cambio(ficha.unidad)
+        signo = "+" if delta > 0 else ""
+        cambio = f"{signo}{numero(delta, ficha.decimales)} {unidad_delta} vs. {fecha_serie(anterior.fecha, ficha.frecuencia)}"
     return (f'<article class="metric"><div class="metric-top"><span class="metric-icon">{icono(iconos[clave])}</span>'
             f'<span class="metric-label">{escape(ficha.nombre)}</span></div>'
             f'<div class="metric-value">{escape(valor)}</div>'
-            f'<div class="metric-context">{escape(ficha.unidad)} · {escape(fecha)}</div></article>')
+            f'<div class="metric-context">{escape(ficha.unidad)} · {escape(fecha)}</div>'
+            f'<div class="metric-trend"><span class="metric-comparison">{escape(cambio)}</span>'
+            f'{mini_tendencia(tabla, ficha.frecuencia)}</div></article>')
 
 
 def fichas(claves, series):
@@ -187,11 +251,13 @@ def vista_panorama(series, pronosticos, corte):
     evolucion = con_error(pron_ipc.loc[pron_ipc.objetivo.eq(objetivo)].sort_values("encuesta"), observado, "M")
     izquierda, derecha = st.columns(2)
     with izquierda.container(key="panel_ipc"):
-        encabezado("Inflación observada", "IPC nacional · historia completa", "porcentaje")
-        mostrar(linea(series["ipc"], "ipc"), "panorama-ipc")
+        encabezado("Inflación observada", "IPC nacional · variación mensual", "porcentaje")
+        mostrar(linea(series["ipc"], "ipc", altura=310), "panorama-ipc")
     with derecha.container(key="panel_rem_resumen"):
         encabezado(f"Expectativas para {periodo(objetivo, 'M')}", "Inflación mensual · revisiones del REM")
-        mostrar(tendencia_rem(evolucion, "% mensual"), "panorama-rem")
+        figura = tendencia_rem(evolucion, "% mensual")
+        figura.update_layout(height=310)
+        mostrar(figura, "panorama-rem")
     with st.container(key="panel_estado"):
         encabezado("Último dato por tema", "Fecha y unidad de la observación más reciente", "tabla")
         claves = [next(clave for clave in SERIES if SERIES[clave].tema == tema) for tema in TEMAS]
@@ -202,15 +268,20 @@ def vista_panorama(series, pronosticos, corte):
 PALETA = ["#f34b18", "#45698a", "#477e6c", "#7e527a", "#966918", "#333b43"]
 
 
-def grafico_comparado(tabla, unidad, referencia=None):
+def grafico_comparado(tabla, unidad, referencia=None, recortar=True, altura=286):
+    tabla = tabla.dropna(how="all")
+    if recortar:
+        tabla = recorte_grafico(tabla)
+    tabla, unidad = escala_visual(tabla, unidad)
     figura = go.Figure()
     for i, (nombre, valores) in enumerate(tabla.items()):
         figura.add_scatter(x=tabla.index, y=valores, name=nombre,
                            mode="lines+markers" if len(tabla) <= 12 else "lines",
-                           line=dict(color=PALETA[i % len(PALETA)], width=2.4))
+                           line=dict(color=PALETA[i % len(PALETA)], width=2.4),
+                           hovertemplate="%{y:,.2f} " + unidad)
     if referencia is not None:
         figura.add_hline(y=referencia, line_color="#65707b", line_dash="dot", line_width=1.4)
-    return estilo(figura, unidad, leyenda=len(tabla.columns) > 1)
+    return estilo(figura, unidad, leyenda=len(tabla.columns) > 1, altura=altura)
 
 
 def panel_series(series, claves, titulo, nota, identidad):
@@ -227,7 +298,7 @@ def panel_series(series, claves, titulo, nota, identidad):
                     st.caption(f"{SERIES[k].nombre} · {SERIES[k].calculo}")
                 else:
                     st.markdown(f"[{SERIES[k].nombre}]({SERIES[k].fuente})")
-            descarga(tabla.rename_axis("fecha").reset_index(), f"{identidad}.csv")
+            descarga(tabla.rename_axis("fecha").reset_index(), f"{identidad}.csv", historico=True)
 
 
 def vista_inflacion(series, indices):
@@ -237,11 +308,11 @@ def vista_inflacion(series, indices):
     mensual = composicion.pct_change(fill_method=None).mul(100).rename(columns={"0": "Nivel general", "Estacional": "Estacionales"})
     with st.container(key="panel_composicion_ipc"):
         encabezado("Ritmo y composición de la inflación", "Variación mensual · nacional, núcleo, regulados y estacionales")
-        mostrar(grafico_comparado(mensual, "% mensual"), "inflacion-composicion")
+        mostrar(grafico_comparado(mensual, "% mensual", altura=330), "inflacion-composicion")
         ultima = mensual.dropna().iloc[-1]
         st.markdown(f"**{mes(mensual.dropna().index[-1])}** · Nivel general **{numero(ultima['Nivel general'])} %**"
                     f" · Núcleo **{numero(ultima['Núcleo'])} %**.")
-        descarga(mensual.rename_axis("mes").reset_index(), "inflacion-composicion.csv")
+        descarga(mensual.rename_axis("mes").reset_index(), "inflacion-composicion.csv", historico=True)
     ritmo = indices["0"].reindex(calendario)
     aceleracion = pd.DataFrame({
         "Mensual anualizada": ritmo.pct_change(fill_method=None).add(1).pow(12).sub(1).mul(100),
@@ -250,8 +321,8 @@ def vista_inflacion(series, indices):
     })
     with st.container(key="panel_ritmo_ipc"):
         encabezado("Ritmo reciente y efecto de base", "Tasas equivalentes anuales · la anualización supone que se repite el ritmo reciente")
-        mostrar(grafico_comparado(aceleracion, "% anual"), "inflacion-ritmo")
-        descarga(aceleracion.rename_axis("mes").reset_index(), "inflacion-ritmo.csv")
+        mostrar(grafico_comparado(aceleracion, "% anual", altura=310), "inflacion-ritmo")
+        descarga(aceleracion.rename_axis("mes").reset_index(), "inflacion-ritmo.csv", historico=True)
 
 
 def vista_saldos(series, indices, tema):
@@ -277,7 +348,7 @@ def vista_saldos(series, indices, tema):
     with st.container(key="panel_saldos"):
         encabezado("Crédito y sus líneas" if es_credito else "Dinero y depósitos", nota)
         mostrar(grafico_comparado(tabla.set_axis(tabla.index.to_timestamp()), unidades[medida],
-                                0 if medida == "Variación real interanual" else None), "saldos-comparados")
+                                0 if medida == "Variación real interanual" else None, altura=340), "saldos-comparados")
         with st.expander("Último dato de cada serie"):
             filas = []
             for nombre in tabla:
@@ -286,7 +357,7 @@ def vista_saldos(series, indices, tema):
                     filas.append({"Serie": nombre, "Período": str(validos.index[-1]), "Valor": validos.iloc[-1]})
             st.dataframe(pd.DataFrame(filas).round(3), hide_index=True)
         descarga(tabla.rename_axis("periodo").reset_index().assign(unidad=unidades[medida], metodo=nota),
-                 f"{'credito' if es_credito else 'dinero'}-{medida}.csv")
+                 f"{'credito' if es_credito else 'dinero'}-{medida}.csv", historico=True)
 
 
 def vista_actividad(series):
@@ -349,7 +420,7 @@ def vista_relativos(indices, nombres):
                     f"**{ultimo.index[0]} ({numero(ultimo.iloc[0] - 100)} %)** · Menor: "
                     f"**{ultimo.index[-1]} ({numero(ultimo.iloc[-1] - 100)} %)**.")
         if seleccion:
-            mostrar(grafico_comparado(tabla[[nombres[k] for k in seleccion]], "Índice relativo · base 100", 100), "ipc-relativo")
+            mostrar(grafico_comparado(tabla[[nombres[k] for k in seleccion]], "Índice relativo · base 100", 100, recortar=False, altura=330), "ipc-relativo")
         detalle = ultimo.rename("Índice relativo").rename_axis("Rubro").reset_index()
         detalle["Variación relativa (%)"] = detalle["Índice relativo"] - 100
         st.dataframe(detalle.round(2), hide_index=True, width="stretch", height=260)
@@ -371,7 +442,7 @@ def vista_magnitudes(series, indices, tema):
         serie_grafico = tabla.set_axis(tabla.index.to_timestamp(how="end"))
         unidad = {"Pesos constantes": f"Millones de ARS de {mes(base.to_timestamp())}",
                   "Pesos corrientes": "Millones de ARS corrientes", "% del PIB": "% del PIB nominal"}[medida]
-        mostrar(grafico_comparado(serie_grafico, unidad, 0 if not es_credito else None), f"magnitud-{tema}")
+        mostrar(grafico_comparado(serie_grafico, unidad, 0 if not es_credito else None, altura=330), f"magnitud-{tema}")
         if medida != "% del PIB":
             nota = ("Último saldo informado de cada mes cerrado."
                     if es_credito else "Suma móvil de 12 flujos mensuales completos.")
@@ -390,7 +461,7 @@ def vista_magnitudes(series, indices, tema):
         if not es_credito:
             st.caption("Resultado primario y financiero corresponden al mismo informe IMIG del SPNF, en base caja.")
         exportacion = tabla.rename_axis("periodo").reset_index().assign(unidad=unidad, metodo=nota)
-        descarga(exportacion, f"{'credito' if es_credito else 'fiscal'}-comparables.csv")
+        descarga(exportacion, f"{'credito' if es_credito else 'fiscal'}-comparables.csv", historico=True)
 
 
 def vista_macro(series, indices, nombres, tema):
@@ -455,7 +526,7 @@ def vista_macro(series, indices, nombres, tema):
             if tabla.empty:
                 st.caption("Sin observaciones en este rango.")
                 continue
-            mostrar(linea(tabla, clave), f"explorar-{clave}")
+            mostrar(linea(tabla, clave, recortar=False), f"explorar-{clave}")
             if ficha.calculo:
                 st.caption(ficha.calculo)
             else:
@@ -464,12 +535,8 @@ def vista_macro(series, indices, nombres, tema):
         unidad = SERIES[seleccion[0]].unidad
         with st.container(key="panel_comparacion"):
             encabezado("Comparación de series", unidad)
-            figura = go.Figure()
-            paleta = ["#f34b18", "#45698a", "#477e6c", "#7e527a", "#966918", "#333b43"]
-            for i, tabla in enumerate(recortes):
-                figura.add_scatter(x=tabla.fecha, y=tabla.valor, name=tabla.indicador.iloc[0],
-                                   mode="lines", line=dict(width=2.3, color=paleta[i % len(paleta)]))
-            mostrar(estilo(figura, unidad, leyenda=True), "macro-comparacion")
+            tabla_comparada = pd.concat({t.indicador.iloc[0]: t.set_index("fecha").valor for t in recortes}, axis=1).sort_index()
+            mostrar(grafico_comparado(tabla_comparada, unidad, recortar=False, altura=330), "macro-comparacion")
     if recortes:
         descarga(pd.concat(recortes, ignore_index=True), "series-macro.csv")
 
@@ -517,7 +584,7 @@ def portada_rem(datos):
         senda.columns = [periodo(columna, "M") for columna in senda]
         senda.index = pd.to_datetime(senda.index)
         encabezado("Qué cambió en la senda esperada", "Mediana de las dos ediciones por mes objetivo")
-        mostrar(grafico_comparado(senda[senda.columns[::-1]], VARIABLES[variable].unidad), "rem-sendas")
+        mostrar(grafico_comparado(senda[senda.columns[::-1]], VARIABLES[variable].unidad, recortar=False), "rem-sendas")
         descarga(senda.rename_axis("mes_objetivo").reset_index(), f"rem-senda-{variable}.csv")
     anuales = datos.loc[datos.grupo.eq(CONJUNTO) & datos.tipo.eq("Y") & datos.encuesta.isin([actual, previa])]
     anios = sorted(anuales.loc[anuales.encuesta.eq(actual), "objetivo"].unique())
@@ -702,13 +769,26 @@ indices = indices.sort_index()
 st.markdown(
     f'<header class="appbar"><div class="appbar-brand"><span class="appmark">{icono("grafico")}</span>'
     '<div><h1>Macroeconomía Argentina</h1><div class="appbar-subtitle">Lic. José Ignacio González Cabañas</div></div>'
-    f'</div><div class="appbar-meta"><span>Actualizado el {pd.Timestamp(corte):%d/%m/%Y}</span>'
+    f'</div><div class="appbar-meta"><span>Datos descargados el {pd.Timestamp(corte):%d/%m/%Y}</span>'
     '<span>BCRA · INDEC · Secretaría de Hacienda</span></div></header>',
     unsafe_allow_html=True,
 )
 with st.container(key="navegacion"):
     pagina = st.segmented_control("Sección", ["Panorama", *TEMAS, "REM"], default="Panorama",
+                                  format_func=lambda tema: NAV_LABELS.get(tema, tema),
                                   required=True, label_visibility="collapsed", width="stretch", key="pagina")
+# El REM conserva sus propios períodos. Series y precios relativos tienen sus propios filtros.
+if pagina != "REM":
+    with st.container(key="periodo_global"):
+        izquierda, derecha = st.columns([1, 3], vertical_alignment="center")
+        with izquierda:
+            st.markdown('<div class="range-label">Período de gráficos</div>', unsafe_allow_html=True)
+        with derecha:
+            rango = st.segmented_control("Período de gráficos temáticos", list(PERIODOS_GRAFICO),
+                                          default=st.session_state.get("periodo_macro", "1 año"),
+                                          required=True, label_visibility="collapsed", key="rango_widget")
+            st.session_state["periodo_macro"] = rango
+        st.caption("Desde el último dato de cada gráfico. Las series con fechas propias, los precios relativos y las revisiones REM conservan su rango.")
 if pagina == "Panorama":
     vista_panorama(series, pronosticos, corte)
 elif pagina == "REM":
@@ -742,6 +822,7 @@ with st.expander("Fuentes y metodología"):
     ])
     st.dataframe(rangos, hide_index=True, width="stretch")
     st.caption("La fecha de descarga identifica esta copia. Cada fuente tiene su propio período publicado y su propia cobertura histórica.")
+
 
 
 

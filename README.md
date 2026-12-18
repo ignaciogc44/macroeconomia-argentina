@@ -39,7 +39,7 @@ La actualización conserva la copia anterior hasta completar la descarga y las v
 - **Finanzas públicas** compara resultado primario y financiero en pesos corrientes, pesos constantes y porcentaje del PIB.
 - **REM** comienza con una lectura breve de la próxima inflación mensual, dólar y TAMAR, las revisiones de la senda y el escenario anual. Ediciones, revisiones y errores históricos permiten profundizar.
 
-Los gráficos abren con toda la historia publicada de la serie. Se puede hacer zoom y explorar un rango en la vista de series. Las transformaciones reales empiezan donde comienza el IPC nacional comparable, en diciembre de 2016.
+Los gráficos temáticos abren con el último año disponible. El selector común permite consultar 6 meses, 1, 3 o 5 años y la historia completa de cada gráfico. Los precios relativos conservan su mes base, el REM sus propios períodos y la vista de series su rango de fechas manual. Las descargas de las vistas temáticas conservan la historia completa y las unidades originales; los saldos grandes se muestran en billones de pesos cuando corresponde. Las transformaciones reales empiezan donde comienza el IPC nacional comparable, en diciembre de 2016.
 
 ## Criterios económicos
 
