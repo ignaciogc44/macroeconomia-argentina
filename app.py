@@ -71,7 +71,7 @@ def cargar(_ruta, modificacion):
 
 def recorte_grafico(tabla):
     """Limita sólo la visualización, después de efectuar todas las transformaciones."""
-    meses = PERIODOS_GRAFICO[st.session_state.get("periodo_macro", "1 año")]
+    meses = PERIODOS_GRAFICO[st.session_state.get("periodo_macro", "5 años")]
     if meses is None or tabla.empty:
         return tabla
     ultimo = tabla.index.max()
@@ -890,7 +890,7 @@ if pagina != "REM":
             st.markdown('<div class="range-label">Período de gráficos</div>', unsafe_allow_html=True)
         with derecha:
             rango = st.segmented_control("Período de gráficos temáticos", list(PERIODOS_GRAFICO),
-                                          default=st.session_state.get("periodo_macro", "1 año"),
+                                          default=st.session_state.get("periodo_macro", "5 años"),
                                           required=True, label_visibility="collapsed", key="rango_widget")
             st.session_state["periodo_macro"] = rango
         st.caption("Desde el último dato de cada gráfico. Las series con fechas propias, los precios relativos y las revisiones REM conservan su rango.")
