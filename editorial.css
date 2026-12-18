@@ -7,8 +7,39 @@
   --canvas: #f5f6f8;
 }
 .st-key-navegacion { background: white; padding: 10px 12px; border: 1px solid var(--rule); border-top: 2px solid #e9d7cc; border-radius: 8px; box-shadow: 0 2px 5px #172a2803; }
-.st-key-navegacion [data-testid="stButtonGroup"] { flex-wrap: wrap; gap: 4px; }
-.st-key-navegacion button { font-size: 12px; border: 0; border-radius: 5px; min-height: 36px; color: #59636e; }
+.st-key-navegacion [data-testid="stButtonGroup"] { width: 100%; }
+.st-key-navegacion [role="radiogroup"] {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+.st-key-navegacion button {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  justify-content: center;
+  font-size: 12px;
+  border: 0;
+  border-radius: 5px;
+  color: #59636e;
+}
+.st-key-navegacion button div,
+.st-key-navegacion button span,
+.st-key-navegacion button p {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: normal;
+  line-height: 1.3;
+}
+.st-key-navegacion button p { margin: 0; font-size: 12px; }
+@media (min-width: 1440px) {
+  .st-key-navegacion [role="radiogroup"] { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) {
+  .st-key-navegacion [role="radiogroup"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .st-key-navegacion button[aria-checked="true"],
 .st-key-navegacion button[aria-pressed="true"],
 .st-key-navegacion button[kind="segmented_controlActive"] { background: var(--accent-soft) !important; color: #a33414 !important; box-shadow: inset 0 -2px 0 var(--accent); }
