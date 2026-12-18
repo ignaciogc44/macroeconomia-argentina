@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from analisis import GRUPOS_IPC, IPC_CSV, magnitudes, relativos, saldos_comparables
-from catalogo import ACTIVIDAD, CAMBIO, CREDITO, DINERO, EXTERNO, FISCAL, FRECUENCIAS, PRECIOS, REM, SERIES, TASAS, TEMAS
+from catalogo import ACTIVIDAD, CAMBIO, CREDITO, DINERO, EXTERNO, FISCAL, FRECUENCIAS, PRECIOS, REM, SERIES, TASAS, TEMAS, Serie
 from datos import SNAPSHOT
 from rem import CONJUNTO, TIPOS, TOP, VARIABLES, con_error, reales
 
@@ -169,11 +169,13 @@ def mini_tendencia(tabla, frecuencia):
     return f'<span class="metric-spark" role="img" aria-label="{escape(titulo)}" title="{escape(titulo)}">{"".join(segmentos)}</span>'
 
 
-def tarjeta(clave, tabla):
-    ficha = SERIES[clave]
+def tarjeta(clave, tabla, ficha=None):
+    ficha = ficha or SERIES[clave]
+    if tabla.empty:
+        return f'<article class="metric"><div class="metric-label">{escape(ficha.nombre)}</div><div class="metric-value">—</div><div class="metric-context">Sin datos disponibles</div></article>'
     ultimo = tabla.iloc[-1]
     fecha = fecha_serie(ultimo.fecha, ficha.frecuencia)
-    iconos = {"ipc": "porcentaje", "dolar": "dolar", "reservas": "banco", "tamar": "porcentaje", "emae": "actividad"}
+    iconos = {"ipc": "porcentaje", "dolar": "dolar", "reservas": "banco", "tamar": "porcentaje", "emae": "actividad", "fiscal_rel": "banco"}
     valor = numero(ultimo.valor, ficha.decimales) + (" %" if ficha.unidad.startswith("%") else "")
     cambio = "Sin observación previa"
     if len(tabla) >= 2:
@@ -182,7 +184,7 @@ def tarjeta(clave, tabla):
         unidad_delta = unidad_cambio(ficha.unidad)
         signo = "+" if delta > 0 else ""
         cambio = f"{signo}{numero(delta, ficha.decimales)} {unidad_delta} vs. {fecha_serie(anterior.fecha, ficha.frecuencia)}"
-    return (f'<article class="metric"><div class="metric-top"><span class="metric-icon">{icono(iconos[clave])}</span>'
+    return (f'<article class="metric"><div class="metric-top"><span class="metric-icon">{icono(iconos.get(clave, "grafico"))}</span>'
             f'<span class="metric-label">{escape(ficha.nombre)}</span></div>'
             f'<div class="metric-value">{escape(valor)}</div>'
             f'<div class="metric-context">{escape(ficha.unidad)} · {escape(fecha)}</div>'
@@ -241,28 +243,131 @@ def elegir_variable(filas, clave):
     return variable, tipo, disponibles.loc[disponibles.tipo.eq(tipo)]
 
 
-def vista_panorama(series, pronosticos, corte):
-    principales = ("ipc", "dolar", "reservas", "tamar", "emae")
-    st.markdown('<div class="metrics">' + "".join(tarjeta(k, series[k]) for k in principales) + "</div>",
+def tabla_derivada(valores):
+    """Convierte una serie periódica ya calculada a la estructura fecha-valor."""
+    valores = valores.dropna()
+    return valores.rename("valor").set_axis(valores.index.to_timestamp()).rename_axis("fecha").reset_index()
+
+
+def variacion_panorama(tabla, ficha, meses):
+    """Compara contra el mismo período anterior; no mezcla frecuencias."""
+    if tabla.empty or (ficha.frecuencia == "Q" and meses % 3) or ficha.frecuencia == "Y":
+        return "—"
+    ultimo = tabla.iloc[-1]
+    objetivo = ultimo.fecha - pd.DateOffset(months=meses)
+    if ficha.frecuencia == "D":
+        disponibles = tabla.loc[tabla.fecha.between(objetivo - pd.Timedelta(days=7), objetivo)]
+    else:
+        disponibles = tabla.loc[tabla.fecha.dt.to_period(ficha.frecuencia).eq(objetivo.to_period(ficha.frecuencia))]
+    if disponibles.empty:
+        return "—"
+    anterior = disponibles.iloc[-1].valor
+    if ficha.unidad.startswith("%"):
+        cambio, unidad = ultimo.valor - anterior, "p.p."
+    elif ficha.unidad in ("millones USD", "millones ARS") and (anterior <= 0 or ultimo.valor < 0):
+        cambio, unidad = ultimo.valor - anterior, ficha.unidad
+    elif anterior > 0:
+        cambio, unidad = 100 * (ultimo.valor / anterior - 1), "%"
+    else:
+        return "—"
+    precision = 2 if unidad != ficha.unidad else ficha.decimales
+    return f"{'+' if cambio > 0 else ''}{numero(cambio, precision)} {unidad}"
+
+
+def resumen_panorama(claves, series, fichas_extra):
+    filas = []
+    for clave in claves:
+        ficha = fichas_extra.get(clave) or SERIES[clave]
+        tabla = series[clave].dropna(subset=["valor"]).sort_values("fecha")
+        if tabla.empty:
+            continue
+        ultimo = tabla.iloc[-1]
+        filas.append({
+            "Tema": ficha.tema, "Indicador": ficha.nombre,
+            "Último dato": numero(ultimo.valor, ficha.decimales),
+            "Unidad": ficha.unidad, "Período": fecha_serie(ultimo.fecha, ficha.frecuencia),
+            "Cambio mensual": variacion_panorama(tabla, ficha, 1),
+            "Cambio interanual": variacion_panorama(tabla, ficha, 12),
+        })
+    return pd.DataFrame(filas)
+
+
+def vista_panorama(series, pronosticos, corte, indices):
+    # Las magnitudes conservan las transformaciones de los módulos temáticos.
+    base = indices.index[-1].to_period("M")
+    crecimiento_credito = saldos_comparables(series, ["credito"], indices, base, "Variación real interanual")
+    _, cocientes = magnitudes(series, indices, base)
+    fichas_extra = {
+        "credito_real_ia": Serie(CREDITO, "Crédito privado en pesos · variación real", "% interanual", "M"),
+        "fiscal_rel": Serie(FISCAL, "Resultado financiero · 12 meses", "% del PIB", "Q"),
+        "primario_rel": Serie(FISCAL, "Resultado primario · 12 meses", "% del PIB", "Q"),
+    }
+    tablas = {**series,
+              "credito_real_ia": tabla_derivada(crecimiento_credito["credito"]),
+              "fiscal_rel": tabla_derivada(cocientes["Resultado financiero"]),
+              "primario_rel": tabla_derivada(cocientes["Resultado primario"])}
+    principales = ("ipc", "emae", "dolar", "reservas", "tamar", "fiscal_rel")
+    st.markdown('<div class="metrics panorama-metrics">' +
+                "".join(tarjeta(k, tablas[k], fichas_extra.get(k)) for k in principales) + "</div>",
                 unsafe_allow_html=True)
-    pron_ipc = pronosticos.loc[pronosticos.variable.eq("ipc") & pronosticos.tipo.eq("M")]
-    observado = reales("ipc", "M", series, corte)
-    objetivo = max(set(pron_ipc.objetivo).intersection(observado.index), default=pron_ipc.objetivo.max())
-    evolucion = con_error(pron_ipc.loc[pron_ipc.objetivo.eq(objetivo)].sort_values("encuesta"), observado, "M")
     izquierda, derecha = st.columns(2)
     with izquierda.container(key="panel_ipc"):
-        encabezado("Inflación observada", "IPC nacional · variación mensual", "porcentaje")
-        mostrar(linea(series["ipc"], "ipc", altura=310), "panorama-ipc")
+        encabezado("Inflación mensual y núcleo", "IPC nacional · variaciones mensuales", "porcentaje")
+        comp = pd.concat({"Nivel general": series["ipc"].set_index("fecha").valor,
+                          "Núcleo": series["nucleo"].set_index("fecha").valor}, axis=1).sort_index()
+        mostrar(grafico_comparado(comp, "% mensual", altura=292), "panorama-ipc")
+    with derecha.container(key="panel_actividad_panorama"):
+        encabezado("Actividad económica", "EMAE · variación mensual desestacionalizada", "actividad")
+        mostrar(linea(series["emae_sa"], "emae_sa", altura=292), "panorama-actividad")
+    izquierda, derecha = st.columns(2)
+    with izquierda.container(key="panel_itcrm_panorama"):
+        encabezado("Tipo de cambio real multilateral", "ITCRM · una suba indica depreciación real", "dolar")
+        mostrar(linea(series["itcrm"], "itcrm", altura=292), "panorama-itcrm")
+    with derecha.container(key="panel_credito_panorama"):
+        encabezado("Evolución real del crédito privado", "Saldo de cierre mensual · variación interanual deflactada por IPC", "banco")
+        credito = tablas["credito_real_ia"].set_index("fecha").valor.rename("Crédito real").to_frame()
+        mostrar(grafico_comparado(credito, "% interanual real", referencia=0, altura=292), "panorama-credito")
+
+    pron_ipc = pronosticos.loc[pronosticos.variable.eq("ipc") & pronosticos.tipo.eq("M")]
+    conjunto = pron_ipc.loc[pron_ipc.grupo.eq(CONJUNTO)]
+    observado = reales("ipc", "M", series, corte)
+    izquierda, derecha = st.columns(2)
+    with izquierda.container(key="panel_rem_senda_panorama"):
+        if conjunto.empty:
+            encabezado("Inflación esperada", "Sin pronósticos disponibles")
+        else:
+            actual = conjunto.encuesta.max()
+            ultimo_obs = observado.index.max() if not observado.empty else ""
+            futuro = conjunto.loc[conjunto.encuesta.eq(actual) & conjunto.objetivo.gt(ultimo_obs)].sort_values("objetivo")
+            encabezado("Inflación esperada", f"REM de {periodo(actual, 'M')} · mediana del conjunto y últimos datos observados")
+            fig = go.Figure()
+            ultimos = observado.sort_index().tail(6)
+            if not ultimos.empty:
+                fig.add_scatter(x=pd.to_datetime(ultimos.index), y=ultimos.to_numpy(), name="Observado",
+                                mode="lines+markers", line=dict(color=INK, width=2.4))
+            if not futuro.empty:
+                fig.add_scatter(x=pd.to_datetime(futuro.objetivo), y=futuro.mediana, name="REM",
+                                mode="lines+markers", line=dict(color=ACCENT, dash="dash", width=2.7))
+            mostrar(estilo(fig, "% mensual", leyenda=True, altura=292), "panorama-rem-senda")
     with derecha.container(key="panel_rem_resumen"):
-        encabezado(f"Expectativas para {periodo(objetivo, 'M')}", "Inflación mensual · revisiones del REM")
-        figura = tendencia_rem(evolucion, "% mensual")
-        figura.update_layout(height=310)
-        mostrar(figura, "panorama-rem")
+        if conjunto.empty:
+            encabezado("Revisiones del REM", "Sin pronósticos disponibles")
+        else:
+            actual = conjunto.encuesta.max()
+            disponibles = conjunto.loc[conjunto.encuesta.eq(actual), "objetivo"]
+            futuros = sorted(v for v in disponibles.unique() if observado.empty or v > observado.index.max())
+            objetivo = futuros[0] if futuros else disponibles.max()
+            evolucion = con_error(pron_ipc.loc[pron_ipc.objetivo.eq(objetivo)].sort_values("encuesta"), observado, "M")
+            encabezado(f"Revisiones para {periodo(objetivo, 'M')}", "Mismo mes objetivo · evolución entre encuestas")
+            figura = tendencia_rem(evolucion, "% mensual")
+            figura.update_layout(height=292)
+            mostrar(figura, "panorama-rem")
     with st.container(key="panel_estado"):
-        encabezado("Último dato por tema", "Fecha y unidad de la observación más reciente", "tabla")
-        claves = [next(clave for clave in SERIES if SERIES[clave].tema == tema) for tema in TEMAS]
-        st.dataframe(fichas(claves, series), hide_index=True, width="stretch",
-                     column_order=["Tema", "Indicador", "Último valor", "Unidad", "Período", "Cambio vs. anterior"])
+        encabezado("Resumen macroeconómico", "Última observación y comparación con el mismo período anterior", "tabla")
+        claves = ("ipc", "ipc_ia", "nucleo", "emae", "emae_sa", "desocupacion", "dolar", "itcrm",
+                  "reservas", "tamar", "credito_real_ia", "saldo_12", "primario_rel", "fiscal_rel")
+        st.dataframe(resumen_panorama(claves, tablas, fichas_extra), hide_index=True, width="stretch", height=530)
+        st.caption("Tasas: cambios en puntos porcentuales. Niveles: variación porcentual (o diferencia en USD/ARS si el saldo no es positivo). Datos diarios: observación disponible más cercana por detrás de la fecha de comparación (hasta siete días). Indicadores trimestrales: sin cambio mensual. Los resultados fiscales suman doce meses y se expresan como porcentaje del PIB del mismo período.")
 
 
 PALETA = ["#f34b18", "#45698a", "#477e6c", "#7e527a", "#966918", "#333b43"]
@@ -790,7 +895,7 @@ if pagina != "REM":
             st.session_state["periodo_macro"] = rango
         st.caption("Desde el último dato de cada gráfico. Las series con fechas propias, los precios relativos y las revisiones REM conservan su rango.")
 if pagina == "Panorama":
-    vista_panorama(series, pronosticos, corte)
+    vista_panorama(series, pronosticos, corte, indices)
 elif pagina == "REM":
     portada, edicion, revisiones, errores = st.tabs(["En breve", "Ediciones", "Revisiones", "Errores históricos"])
     with portada:
