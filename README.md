@@ -29,7 +29,7 @@ La actualización conserva la copia anterior hasta completar la descarga y las v
 
 ## Lectura del dashboard
 
-- **Panorama** reúne inflación, actividad, dólar, tasas y reservas, con acceso a los temas.
+- **Panorama** presenta seis indicadores de coyuntura, cuatro gráficos de precios, actividad, tipo de cambio real y crédito real, una senda de inflación del REM y revisiones para un mismo objetivo. El resumen incluye variaciones contra un mes y un año atrás cuando la frecuencia lo permite, así como resultados fiscales acumulados de doce meses como porcentaje del PIB.
 - **Precios e inflación** muestra nivel general, núcleo, regulados y estacionales. Compara inflación interanual con el ritmo mensual y trimestral anualizado. Precios relativos permite elegir un mes base y comparar divisiones, categorías y bienes o servicios frente a la canasta.
 - **Tipo de cambio y reservas** relaciona cambio nominal, ITCRM, reservas brutas y movimientos identificados.
 - **Tasas** muestra captación, costo del crédito y mercado interbancario en TNA.
