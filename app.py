@@ -1,6 +1,7 @@
 import json
 from html import escape
 from pathlib import Path
+from textwrap import wrap
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -10,6 +11,7 @@ from analisis import GRUPOS_IPC, IPC_CSV, magnitudes, relativos, saldos_comparab
 from catalogo import ACTIVIDAD, CAMBIO, CREDITO, DINERO, EXTERNO, FISCAL, FRECUENCIAS, PRECIOS, REM, SERIES, TASAS, TEMAS, Serie
 from datos import SNAPSHOT
 from rem import CONJUNTO, TIPOS, TOP, VARIABLES, con_error, reales
+from sectores import EMAE_SECTORES
 
 st.set_page_config(page_title="Macroeconomía Argentina", page_icon="📈", layout="wide")
 st.html(Path(__file__).with_name("editorial.css"))
@@ -66,7 +68,7 @@ def cargar(_ruta, modificacion):
         fecha=lambda t: pd.to_datetime(t["fecha"])) for clave, filas in datos["series"].items()}
     rem = pd.DataFrame(datos["rem"])
 
-    return datos["descarga"], series, rem, datos.get("rem_conflictos", []), datos.get("ipc_aperturas")
+    return datos["descarga"], series, rem, datos.get("rem_conflictos", []), datos.get("ipc_aperturas"), datos.get("actividad_sectores")
 
 
 def recorte_grafico(tabla):
@@ -370,7 +372,9 @@ def vista_panorama(series, pronosticos, corte, indices):
         st.caption("Tasas: cambios en puntos porcentuales. Niveles: variación porcentual (o diferencia en USD/ARS si el saldo no es positivo). Datos diarios: observación disponible más cercana por detrás de la fecha de comparación (hasta siete días). Indicadores trimestrales: sin cambio mensual. Los resultados fiscales suman doce meses y se expresan como porcentaje del PIB del mismo período.")
 
 
-PALETA = ["#f34b18", "#45698a", "#477e6c", "#7e527a", "#966918", "#333b43"]
+PALETA = ["#f34b18", "#45698a", "#477e6c", "#7e527a", "#966918", "#333b43",
+          "#cc6677", "#228899", "#887733", "#aa4499", "#44aa99", "#6699cc",
+          "#882255", "#117733", "#ddaa33", "#777777"]
 
 
 def grafico_comparado(tabla, unidad, referencia=None, recortar=True, altura=286):
@@ -387,6 +391,13 @@ def grafico_comparado(tabla, unidad, referencia=None, recortar=True, altura=286)
     if referencia is not None:
         figura.add_hline(y=referencia, line_color="#65707b", line_dash="dot", line_width=1.4)
     return estilo(figura, unidad, leyenda=len(tabla.columns) > 1, altura=altura)
+
+
+def grafico_aperturas(tabla, unidad, referencia=None, recortar=True):
+    figura = grafico_comparado(tabla, unidad, referencia, recortar=recortar)
+    margen = 110 if len(tabla.columns) <= 4 else 210
+    figura.update_layout(height=330 + margen, margin=dict(b=margen), legend=dict(y=-0.24))
+    return figura
 
 
 def panel_series(series, claves, titulo, nota, identidad):
@@ -406,7 +417,7 @@ def panel_series(series, claves, titulo, nota, identidad):
             descarga(tabla.rename_axis("fecha").reset_index(), f"{identidad}.csv", historico=True)
 
 
-def vista_inflacion(series, indices):
+def vista_inflacion(series, indices, nombres):
     composicion = indices[["0", "Núcleo", "Regulados", "Estacional"]]
     calendario = pd.date_range(composicion.index.min(), composicion.index.max(), freq="MS")
     composicion = composicion.reindex(calendario)
@@ -427,7 +438,33 @@ def vista_inflacion(series, indices):
     with st.container(key="panel_ritmo_ipc"):
         encabezado("Ritmo reciente y efecto de base", "Tasas equivalentes anuales · la anualización supone que se repite el ritmo reciente")
         mostrar(grafico_comparado(aceleracion, "% anual", altura=310), "inflacion-ritmo")
-        descarga(aceleracion.rename_axis("mes").reset_index(), "inflacion-ritmo.csv", historico=True)
+        descarga(aceleracion.rename_axis("mes").reset_index(), "inflacion-ritmo.csv")
+    with st.container(key="panel_rubros_ipc"):
+        encabezado("Inflación por rubro", "Compará divisiones de consumo, categorías y bienes o servicios · IPC nacional")
+        izquierda, derecha = st.columns(2)
+        with izquierda:
+            grupo = st.selectbox("Desagregación", list(GRUPOS_IPC), key="inflacion_grupo")
+        with derecha:
+            medida = st.radio("Variación", ["Mensual", "Interanual"], horizontal=True, key="inflacion_medida")
+        codigos = list(GRUPOS_IPC[grupo])
+        seleccion = st.multiselect("Rubros para comparar", codigos,
+                                   default=codigos[:3], format_func=nombres.get, key=f"ipc_rubros_{grupo}")
+        tasas = indices.reindex(calendario).pct_change(1 if medida == "Mensual" else 12, fill_method=None).mul(100)
+        unidad = "% mensual" if medida == "Mensual" else "% interanual"
+        tabla = tasas[["0", *seleccion]].rename(columns=nombres).dropna(how="all")
+        mostrar(grafico_aperturas(tabla, unidad, 0), "inflacion-rubros")
+        ultimo = tasas[codigos].dropna().iloc[-1].sort_values(ascending=False)
+        fecha = tasas[codigos].dropna().index[-1]
+        general = tasas.loc[fecha, "0"]
+        st.markdown(f"**{mes(fecha)}** · IPC general **{numero(general)} %** · "
+                    f"Mayor suba: **{nombres[ultimo.index[0]]} ({numero(ultimo.iloc[0])} %)**.")
+        detalle = ultimo.rename(index=nombres).rename("Variación (%)").rename_axis("Rubro").reset_index()
+        detalle["Diferencia con el IPC (p.p.)"] = detalle["Variación (%)"] - general
+        st.dataframe(detalle.round(2), hide_index=True, width="stretch")
+        st.caption("La diferencia de tasas se expresa en puntos porcentuales; no representa la incidencia del rubro en el IPC. "
+                   "Para comparar el encarecimiento acumulado frente a la canasta, elegí la vista Precios relativos.")
+        descarga(tasas[["0", *codigos]].rename(columns=nombres).dropna(how="all").rename_axis("mes").reset_index(),
+                 f"inflacion-{grupo}-{medida}.csv")
 
 
 def vista_saldos(series, indices, tema):
@@ -480,6 +517,63 @@ def vista_actividad(series):
     st.caption("Las series de actividad pueden revisarse con nuevas publicaciones. EMAE y PIB tienen frecuencias diferentes.")
 
 
+def vista_sectores(sectores):
+    if not sectores:
+        st.info("Actualizá la copia de datos para cargar la apertura sectorial del EMAE.")
+        return
+    indices = pd.DataFrame.from_dict(sectores["indices"], orient="index").sort_index()
+    indices.index = pd.to_datetime(indices.index)
+    nombres = sectores["nombres"]
+    ramas = [k for k in nombres if k != "impuestos"]
+    with st.container(key="panel_actividad_sectores"):
+        encabezado("Actividad por sector", "EMAE · 15 ramas de actividad · índices de volumen físico, base 2004=100", "actividad")
+        medida = st.radio("Medida sectorial", ["Variación interanual", "Acumulado del año", "Índice de actividad"],
+                          horizontal=True, key="sector_medida")
+        seleccion = st.multiselect("Sectores para comparar", list(nombres), default=["A", "D", "F", "G"],
+                                   format_func=nombres.get, key="sectores_seleccion")
+        if medida == "Variación interanual":
+            tabla = indices.pct_change(12, fill_method=None).mul(100)
+            unidad = "% interanual"
+        elif medida == "Acumulado del año":
+            acumulados = indices.groupby(indices.index.year).cumsum()
+            tabla = acumulados.div(acumulados.shift(12)).sub(1).mul(100)
+            unidad = "% vs. igual período del año anterior"
+        else:
+            tabla = indices
+            unidad = "Índice · 2004=100"
+        tabla = tabla.dropna(how="all")
+        if seleccion:
+            mostrar(grafico_aperturas(tabla[seleccion].rename(columns=nombres), unidad,
+                                      None if medida == "Índice de actividad" else 0), "actividad-ramas")
+        fecha = tabla.index[-1]
+        ultimo = tabla.loc[fecha, ramas].sort_values(ascending=False)
+        if medida != "Índice de actividad":
+            positivas = int(ultimo.gt(0).sum())
+            st.markdown(f"**{mes(fecha)}** · **{positivas} de 15 sectores en expansión** · "
+                        f"Mayor crecimiento: **{nombres[ultimo.index[0]]} ({numero(ultimo.iloc[0])} %)** · "
+                        f"Menor variación: **{nombres[ultimo.index[-1]]} ({numero(ultimo.iloc[-1])} %)**.")
+            figura = go.Figure(go.Bar(x=ultimo.values, y=[nombres[k] for k in ultimo.index], orientation="h",
+                                     marker_color=[ACCENT if v >= 0 else "#45698a" for v in ultimo.values],
+                                     hovertemplate="%{y}: %{x:.2f}%<extra></extra>"))
+            estilo(figura, "")
+            figura.update_layout(height=570, margin=dict(l=8, r=22, t=12, b=40), xaxis_title=unidad)
+            figura.update_xaxes(tickformat=".1f", nticks=6)
+            figura.update_yaxes(autorange="reversed", showgrid=False,
+                                tickvals=[nombres[k] for k in ultimo.index],
+                                ticktext=["<br>".join(wrap(nombres[k], 46)) for k in ultimo.index])
+            mostrar(figura, "actividad-ranking")
+        detalle = tabla.iloc[-1].rename(index=nombres).rename(unidad).rename_axis("Sector").reset_index()
+        with st.expander(f"Todos los sectores · {mes(fecha)}"):
+            st.dataframe(detalle.round(2), hide_index=True, width="stretch")
+        st.caption("Series originales: contienen estacionalidad. La variación interanual compara el mismo mes; "
+                   "el acumulado compara enero al mes indicado con los mismos meses del año previo. "
+                   "Los niveles son índices de volumen, no pesos corrientes. Las tasas sectoriales no son contribuciones al EMAE; "
+                   "las ramas tienen ponderaciones diferentes. Impuestos netos de subsidios se muestra por separado de las 15 ramas.")
+        st.markdown(f"[Fuente: INDEC · apertura sectorial del EMAE]({EMAE_SECTORES}) · "
+                    f"Historia completa: {mes(indices.index[0])} a {mes(indices.index[-1])}.")
+        descarga(tabla.rename(columns=nombres).rename_axis("mes").reset_index().assign(medida=medida), "actividad-por-sector.csv")
+
+
 def vista_externo(series):
     panel_series(series, ["exportaciones", "importaciones"], "Intercambio comercial de bienes",
                  "Exportaciones FOB e importaciones CIF · valores corrientes en USD", "comercio")
@@ -512,24 +606,28 @@ def vista_relativos(indices, nombres):
         with izquierda:
             grupo = st.selectbox("Apertura del IPC", list(GRUPOS_IPC))
         with centro:
-            meses = list(indices.index[:-1])
+            meses = list(indices.index)
             base = st.selectbox("Mes base", meses, index=0, format_func=mes)
         with derecha:
             codigos = GRUPOS_IPC[grupo]
             defecto = ["01", "04", "07"] if grupo == "Divisiones" else list(codigos)
             seleccion = st.multiselect("Rubros en el gráfico", codigos, default=defecto,
-                                       format_func=nombres.get, key=f"relativos_{grupo}", max_selections=6)
+                                       format_func=nombres.get, key=f"relativos_{grupo}")
         tabla = relativos(indices, base)[list(codigos)].rename(columns=nombres)
         ultimo = tabla.iloc[-1].sort_values(ascending=False)
         st.markdown(f"De **{mes(base)}** a **{mes(tabla.index[-1])}** · Mayor variación relativa: "
-                    f"**{ultimo.index[0]} ({numero(ultimo.iloc[0] - 100)} %)** · Menor: "
-                    f"**{ultimo.index[-1]} ({numero(ultimo.iloc[-1] - 100)} %)**.")
+                    f"**{ultimo.index[0]} ({numero((ultimo.iloc[0] - 1) * 100)} %)** · Menor: "
+                    f"**{ultimo.index[-1]} ({numero((ultimo.iloc[-1] - 1) * 100)} %)**.")
         if seleccion:
-            mostrar(grafico_comparado(tabla[[nombres[k] for k in seleccion]], "Índice relativo · base 100", 100, recortar=False, altura=330), "ipc-relativo")
+            figura = grafico_aperturas(tabla[[nombres[k] for k in seleccion]], "Índice relativo · base 1", 1, recortar=False)
+            figura.add_annotation(x=1, xref="paper", y=1, text="IPC general = 1", showarrow=False, yshift=12)
+            mostrar(figura, "ipc-relativo")
         detalle = ultimo.rename("Índice relativo").rename_axis("Rubro").reset_index()
-        detalle["Variación relativa (%)"] = detalle["Índice relativo"] - 100
-        st.dataframe(detalle.round(2), hide_index=True, width="stretch", height=260)
-        st.caption("100 = el rubro acumuló la misma suba que el IPC general desde la base. Por encima de 100, el rubro se encareció respecto de la canasta.")
+        detalle["Variación relativa (%)"] = (detalle["Índice relativo"] - 1) * 100
+        st.dataframe(detalle.round({"Índice relativo": 3, "Variación relativa (%)": 2}), hide_index=True, width="stretch", height=260)
+        st.caption("Todos los rubros parten de 1 en el mes elegido. Índice relativo = (índice del rubro / IPC general) "
+                   "dividido por ese cociente en el mes base. 1,20 equivale a un encarecimiento del 20 % frente a la canasta; "
+                   "0,80 equivale a un abaratamiento del 20 %. El IPC general permanece en 1.")
         descarga(tabla.rename_axis("mes").reset_index(), f"precios-relativos-{base:%Y-%m}.csv")
 
 
@@ -569,13 +667,13 @@ def vista_magnitudes(series, indices, tema):
         descarga(exportacion, f"{'credito' if es_credito else 'fiscal'}-comparables.csv", historico=True)
 
 
-def vista_macro(series, indices, nombres, tema):
+def vista_macro(series, indices, nombres, tema, sectores=None):
     with st.container(key="filtros_series"):
         claves = [clave for clave, ficha in SERIES.items() if ficha.tema == tema]
         vistas = {
             PRECIOS: ["Inflación y composición", "Precios relativos", "Series"],
             CREDITO: ["Crédito por líneas", "Series"], DINERO: ["Saldos comparables", "Series"],
-            FISCAL: ["Resultados comparables", "Series"], ACTIVIDAD: ["Coyuntura", "Series"],
+            FISCAL: ["Resultados comparables", "Series"], ACTIVIDAD: ["Coyuntura", "Sectores de actividad", "Series"],
             EXTERNO: ["Comercio exterior", "Series"], CAMBIO: ["Cambios y reservas", "Series"],
             TASAS: ["Mercados de tasas", "Series"],
         }[tema]
@@ -584,7 +682,10 @@ def vista_macro(series, indices, nombres, tema):
         vista_relativos(indices, nombres)
         return
     if vista == "Inflación y composición":
-        vista_inflacion(series, indices)
+        vista_inflacion(series, indices, nombres)
+        return
+    if vista == "Sectores de actividad":
+        vista_sectores(sectores)
         return
     if vista in ("Crédito por líneas", "Saldos comparables"):
         vista_saldos(series, indices, tema)
@@ -863,7 +964,7 @@ if not SNAPSHOT.is_file():
     st.error("Falta la copia de datos. Ejecutá python datos.py desde la carpeta del tablero.")
     st.stop()
 
-corte, series, pronosticos, conflictos, precios = cargar(SNAPSHOT, SNAPSHOT.stat().st_mtime_ns)
+corte, series, pronosticos, conflictos, precios, sectores = cargar(SNAPSHOT, SNAPSHOT.stat().st_mtime_ns)
 if not precios or "variable" not in pronosticos or set(SERIES).difference(series):
     st.error("La copia de datos corresponde a una versión anterior. Actualizala con python datos.py.")
     st.stop()
@@ -907,11 +1008,12 @@ elif pagina == "REM":
     with errores:
         vista_errores(pronosticos, series, corte)
 else:
-    vista_macro(series, indices, precios["nombres"], pagina)
+    vista_macro(series, indices, precios["nombres"], pagina, sectores)
 
 with st.expander("Fuentes y metodología"):
     st.markdown(f"""- [API de Estadísticas Monetarias v4 del BCRA](https://www.bcra.gob.ar/apis-banco-central/) · dinero, reservas, tipo de cambio, tasas y crédito.
-- [IPC nacional y aperturas del INDEC]({IPC_CSV}) · índices y variaciones oficiales. Precio relativo = 100 × (índice del rubro / IPC general) del mes dividido por ese mismo cociente en el mes base.
+- [IPC nacional y aperturas del INDEC]({IPC_CSV}) · índices y variaciones oficiales. Precio relativo = (índice del rubro / IPC general) del mes dividido por ese mismo cociente en el mes base. Todos parten de 1 en la fecha elegida.
+- [EMAE por sector del INDEC]({EMAE_SECTORES}) · 15 ramas e impuestos netos de subsidios. Índices originales de volumen físico, base 2004=100, desde 2004. Variaciones interanuales y acumuladas contra iguales períodos.
 - [API de Series de Tiempo](https://datos.gob.ar/es/apis) · indicadores de INDEC y del Ministerio de Economía.
 - [Histórico oficial del REM]({REM}) · conjunto de participantes y Top 10 por variable, según la cobertura que publica el BCRA.
 - Para tipo de cambio y tasas se usa el promedio de las observaciones diarias publicadas de meses cerrados. El IPC anual se compara con diciembre contra diciembre. El PIB trimestral usa la serie desestacionalizada y el anual usa el promedio de los cuatro trimestres. Para comercio y resultado fiscal anual se suman los 12 meses.

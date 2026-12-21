@@ -29,10 +29,23 @@ def verificar():
     indices = indices.sort_index()
     base = indices.index[-1].to_period("M")
     tabla_relativa = relativos(indices, indices.index[0])
-    assert tabla_relativa.iloc[0].eq(100).all()
+    assert tabla_relativa.iloc[0].eq(1).all()
     nombre = "04"
-    esperado = 100 * (indices[nombre].iloc[-1] / indices[nombre].iloc[0]) / (indices["0"].iloc[-1] / indices["0"].iloc[0])
+    esperado = (indices[nombre].iloc[-1] / indices[nombre].iloc[0]) / (indices["0"].iloc[-1] / indices["0"].iloc[0])
     assert math.isclose(tabla_relativa[nombre].iloc[-1], esperado)
+    # Cambiar la base debe recortar la historia y recalcular todos los cocientes.
+    nueva_base = indices.index[len(indices) // 2]
+    cambio_base = relativos(indices, nueva_base)
+    assert cambio_base.index.min() == nueva_base and cambio_base.iloc[0].eq(1).all()
+    esperado = (indices[nombre].iloc[-1] / indices[nombre].loc[nueva_base]) / (indices["0"].iloc[-1] / indices["0"].loc[nueva_base])
+    assert math.isclose(cambio_base[nombre].iloc[-1], esperado)
+    ejemplo = pd.DataFrame({"0": [100., 200.], "01": [100., 240.]}, index=pd.date_range("2020-01-01", periods=2, freq="MS"))
+    assert math.isclose(relativos(ejemplo, ejemplo.index[0])["01"].iloc[-1], 1.2)
+    sectores = pd.DataFrame.from_dict(datos["actividad_sectores"]["indices"], orient="index")
+    assert set(sectores) == {*"ABCDEFGHIJKLMNO", "impuestos"}
+    fechas = pd.DatetimeIndex(sectores.index)
+    assert fechas.equals(pd.date_range(fechas.min(), fechas.max(), freq="MS"))
+    assert sectores.map(lambda x: math.isfinite(x) and x > 0).all().all()
 
     real, pib = magnitudes(series, indices, base)
     nominal, _ = magnitudes(series, indices, base, nominal=True)

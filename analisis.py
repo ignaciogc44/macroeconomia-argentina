@@ -41,7 +41,7 @@ def leer_ipc(contenido, corte):
 
 def relativos(indices, base):
     relacion = indices.drop(columns="0").div(indices["0"], axis=0)
-    return relacion.loc[base:].div(relacion.loc[base]).mul(100)
+    return relacion.loc[base:].div(relacion.loc[base])
 
 
 def serie_periodica(tabla, frecuencia):

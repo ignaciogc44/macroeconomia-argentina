@@ -15,6 +15,7 @@ from urllib3.util.retry import Retry
 from analisis import IPC_CSV, leer_ipc
 from catalogo import BCRA, DATOS, ITCRM, REM, SERIES
 from rem import pronosticos
+from sectores import EMAE_SECTORES, leer_sectores
 
 ROOT = Path(__file__).resolve().parent
 SNAPSHOT = ROOT / "datos.json"
@@ -134,6 +135,7 @@ def actualizar():
                      for clave, ficha in SERIES.items() if ficha.codigo not in (None, "ipc_indec")}
         rem, omitidos = pronosticos(BytesIO(obtener(cliente, REM).content))
         precios, series = leer_ipc(obtener(cliente, IPC_CSV).content, hoy)
+        sectores = leer_sectores(obtener(cliente, EMAE_SECTORES).content, hoy)
         for clave, futuro in descargas.items():
             try:
                 series[clave] = futuro.result()
@@ -141,7 +143,8 @@ def actualizar():
                 raise RuntimeError(f"No se pudo actualizar {SERIES[clave].nombre}") from error
             print(f"{clave}: {len(series[clave])} datos hasta {series[clave][-1][0]}", flush=True)
     series.update(calcular_series(series))
-    contenido = {"version": 4, "historia_completa": True, "descarga": hoy, "series": series, "ipc_aperturas": precios,
+    contenido = {"version": 5, "historia_completa": True, "descarga": hoy, "series": series, "ipc_aperturas": precios,
+                 "actividad_sectores": sectores,
                  "rem": rem, "rem_conflictos": omitidos}
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=ROOT, delete=False) as archivo:
         temporal = Path(archivo.name)
