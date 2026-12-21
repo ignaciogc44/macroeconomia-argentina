@@ -459,10 +459,8 @@ def vista_inflacion(series, indices, nombres):
         st.markdown(f"**{mes(fecha)}** · IPC general **{numero(general)} %** · "
                     f"Mayor suba: **{nombres[ultimo.index[0]]} ({numero(ultimo.iloc[0])} %)**.")
         detalle = ultimo.rename(index=nombres).rename("Variación (%)").rename_axis("Rubro").reset_index()
-        detalle["Diferencia con el IPC (p.p.)"] = detalle["Variación (%)"] - general
         st.dataframe(detalle.round(2), hide_index=True, width="stretch")
-        st.caption("La diferencia de tasas se expresa en puntos porcentuales; no representa la incidencia del rubro en el IPC. "
-                   "Para comparar el encarecimiento acumulado frente a la canasta, elegí la vista Precios relativos.")
+        st.caption("Para seguir la evolución de cada rubro respecto del IPC general desde un mes base, elegí Precios relativos.")
         descarga(tasas[["0", *codigos]].rename(columns=nombres).dropna(how="all").rename_axis("mes").reset_index(),
                  f"inflacion-{grupo}-{medida}.csv")
 
@@ -601,7 +599,7 @@ def vista_tasas(series):
 
 def vista_relativos(indices, nombres):
     with st.container(key="panel_precios_relativos"):
-        encabezado("Precios relativos", "Evolución de cada rubro frente al IPC nacional desde el mes base", "porcentaje")
+        encabezado("Precios relativos", "Índice de cada rubro dividido por el IPC general · base 1 en el mes elegido", "grafico")
         izquierda, centro, derecha = st.columns([1, 1, 2])
         with izquierda:
             grupo = st.selectbox("Apertura del IPC", list(GRUPOS_IPC))
@@ -614,17 +612,13 @@ def vista_relativos(indices, nombres):
             seleccion = st.multiselect("Rubros en el gráfico", codigos, default=defecto,
                                        format_func=nombres.get, key=f"relativos_{grupo}")
         tabla = relativos(indices, base)[list(codigos)].rename(columns=nombres)
-        ultimo = tabla.iloc[-1].sort_values(ascending=False)
-        st.markdown(f"De **{mes(base)}** a **{mes(tabla.index[-1])}** · Mayor variación relativa: "
-                    f"**{ultimo.index[0]} ({numero((ultimo.iloc[0] - 1) * 100)} %)** · Menor: "
-                    f"**{ultimo.index[-1]} ({numero((ultimo.iloc[-1] - 1) * 100)} %)**.")
+        st.markdown(f"**Base 1: {mes(base)}** · Evolución hasta {mes(tabla.index[-1])}.")
         if seleccion:
             figura = grafico_aperturas(tabla[[nombres[k] for k in seleccion]], "Índice relativo · base 1", 1, recortar=False)
             figura.add_annotation(x=1, xref="paper", y=1, text="IPC general = 1", showarrow=False, yshift=12)
             mostrar(figura, "ipc-relativo")
-        detalle = ultimo.rename("Índice relativo").rename_axis("Rubro").reset_index()
-        detalle["Variación relativa (%)"] = (detalle["Índice relativo"] - 1) * 100
-        st.dataframe(detalle.round({"Índice relativo": 3, "Variación relativa (%)": 2}), hide_index=True, width="stretch", height=260)
+        with st.expander("Evolución de los índices · base 1"):
+            st.dataframe(tabla.round(3).rename_axis("Mes"), width="stretch")
         st.caption("Todos los rubros parten de 1 en el mes elegido. Índice relativo = (índice del rubro / IPC general) "
                    "dividido por ese cociente en el mes base. 1,20 equivale a un encarecimiento del 20 % frente a la canasta; "
                    "0,80 equivale a un abaratamiento del 20 %. El IPC general permanece en 1.")
@@ -671,7 +665,7 @@ def vista_macro(series, indices, nombres, tema, sectores=None):
     with st.container(key="filtros_series"):
         claves = [clave for clave, ficha in SERIES.items() if ficha.tema == tema]
         vistas = {
-            PRECIOS: ["Inflación y composición", "Precios relativos", "Series"],
+            PRECIOS: ["Precios relativos", "Inflación y composición", "Series"],
             CREDITO: ["Crédito por líneas", "Series"], DINERO: ["Saldos comparables", "Series"],
             FISCAL: ["Resultados comparables", "Series"], ACTIVIDAD: ["Coyuntura", "Sectores de actividad", "Series"],
             EXTERNO: ["Comercio exterior", "Series"], CAMBIO: ["Cambios y reservas", "Series"],
