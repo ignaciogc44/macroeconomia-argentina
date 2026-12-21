@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from analisis import IPC_CSV, PIB_ID
+from sectores import EMAE_TOTAL
 
 BCRA = "https://api.bcra.gob.ar/estadisticas/v4.0/monetarias"
 DATOS = "https://apis.datos.gob.ar/series/api/series/"
@@ -42,6 +43,8 @@ class Serie:
             return IPC_CSV
         if self.codigo == "itcrm":
             return ITCRM
+        if self.codigo == "emae_indec":
+            return EMAE_TOTAL
         if self.codigo:
             return f"{DATOS}?ids={self.codigo}"
         return "Cálculo con series oficiales"
@@ -96,8 +99,11 @@ SERIES = {
     "tarjetas": Serie(CREDITO, "Financiación con tarjetas en pesos", ARS, "D", 115),
     "adelantos": Serie(CREDITO, "Adelantos en cuenta en pesos", ARS, "D", 110),
     "documentos": Serie(CREDITO, "Documentos a sola firma y descontados en pesos", ARS, "D", 111),
-    "emae": Serie(ACTIVIDAD, "EMAE · interanual", INTERANUAL, "M", "143.3_ICE_SERVIA_2004_A_25", 100),
-    "emae_sa": Serie(ACTIVIDAD, "EMAE · mensual desestacionalizado", MENSUAL, "M", "143.3_ICE_SER_VM_2004_A_34", 100),
+    "emae_nivel": Serie(ACTIVIDAD, "EMAE · serie original", "Índice · 2004=100", "M", "emae_indec"),
+    "emae_nivel_sa": Serie(ACTIVIDAD, "EMAE · serie desestacionalizada", "Índice · 2004=100", "M", "emae_indec"),
+    "emae_tendencia": Serie(ACTIVIDAD, "EMAE · tendencia-ciclo", "Índice · 2004=100", "M", "emae_indec"),
+    "emae": Serie(ACTIVIDAD, "EMAE · interanual", INTERANUAL, "M", calculo="Variación interanual del índice original del EMAE del INDEC."),
+    "emae_sa": Serie(ACTIVIDAD, "EMAE · mensual desestacionalizado", MENSUAL, "M", calculo="Variación mensual del índice desestacionalizado del EMAE del INDEC."),
     "pib": Serie(ACTIVIDAD, "PIB real trimestral", "millones ARS de 2004", "Q", "4.2_OGP_2004_T_17"),
     "pib_nominal": Serie(ACTIVIDAD, "PIB a precios corrientes", ARS, "Q", PIB_ID),
     "pib_sa": Serie(ACTIVIDAD, "PIB real trimestral desestacionalizado", "millones ARS de 2004", "Q", "3.2_OGP_D_2004_T_17"),

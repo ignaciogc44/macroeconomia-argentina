@@ -15,7 +15,7 @@ from urllib3.util.retry import Retry
 from analisis import IPC_CSV, leer_ipc
 from catalogo import BCRA, DATOS, ITCRM, REM, SERIES
 from rem import pronosticos
-from sectores import EMAE_SECTORES, leer_sectores
+from sectores import EMAE_SECTORES, EMAE_TOTAL, leer_sectores, leer_emae
 
 ROOT = Path(__file__).resolve().parent
 SNAPSHOT = ROOT / "datos.json"
@@ -111,6 +111,8 @@ def calcular_series(series):
     importaciones = indice(series["importaciones"], "M")
     saldo = exportaciones.sub(importaciones).dropna()
     derivadas = {
+        "emae": variacion(indice(series["emae_nivel"], "M"), 12),
+        "emae_sa": variacion(indice(series["emae_nivel_sa"], "M"), 1),
         "pib_ia": variacion(pib, 4),
         "pib_trim": variacion(pib_sa, 1),
         "pib_anual": variacion(anuales_completos(pib, 4, "mean"), 1),
@@ -132,10 +134,11 @@ def actualizar():
     hoy = pd.Timestamp.now(tz="America/Argentina/Buenos_Aires").date().isoformat()
     with ThreadPoolExecutor(max_workers=5) as pool, sesion() as cliente:
         descargas = {clave: pool.submit(descargar_serie, ficha, hoy)
-                     for clave, ficha in SERIES.items() if ficha.codigo not in (None, "ipc_indec")}
+                     for clave, ficha in SERIES.items() if ficha.codigo not in (None, "ipc_indec", "emae_indec")}
         rem, omitidos = pronosticos(BytesIO(obtener(cliente, REM).content))
         precios, series = leer_ipc(obtener(cliente, IPC_CSV).content, hoy)
         sectores = leer_sectores(obtener(cliente, EMAE_SECTORES).content, hoy)
+        series.update(leer_emae(obtener(cliente, EMAE_TOTAL).content, hoy))
         for clave, futuro in descargas.items():
             try:
                 series[clave] = futuro.result()

@@ -46,6 +46,15 @@ def verificar():
     fechas = pd.DatetimeIndex(sectores.index)
     assert fechas.equals(pd.date_range(fechas.min(), fechas.max(), freq="MS"))
     assert sectores.map(lambda x: math.isfinite(x) and x > 0).all().all()
+    original = series["emae_nivel"].set_index("fecha").valor
+    ajustado = series["emae_nivel_sa"].set_index("fecha").valor
+    tendencia = series["emae_tendencia"].set_index("fecha").valor
+    assert original.index.equals(ajustado.index) and original.index.equals(tendencia.index)
+    assert math.isclose(original.iloc[:12].mean(), 100, abs_tol=1e-6)
+    esperado_mensual = (ajustado.iloc[-1] / ajustado.iloc[-2] - 1) * 100
+    esperado_anual = (original.iloc[-1] / original.iloc[-13] - 1) * 100
+    assert math.isclose(series["emae_sa"].valor.iloc[-1], esperado_mensual, abs_tol=1e-8)
+    assert math.isclose(series["emae"].valor.iloc[-1], esperado_anual, abs_tol=1e-8)
 
     real, pib = magnitudes(series, indices, base)
     nominal, _ = magnitudes(series, indices, base, nominal=True)

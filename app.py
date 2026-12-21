@@ -400,6 +400,49 @@ def grafico_aperturas(tabla, unidad, referencia=None, recortar=True):
     return figura
 
 
+def etiquetar_curvas(figura, nombres):
+    """Nombres y valores en el extremo derecho, unidos a cada curva."""
+    extremos = []
+    for trazo in figura.data:
+        pares = [(x, float(y)) for x, y in zip(trazo.x, trazo.y) if pd.notna(y)]
+        if pares:
+            extremos.append((pares[-1][1], trazo))
+    if not extremos:
+        return figura
+    extremos.sort(key=lambda par: par[0])
+    valores = [y for y, _ in extremos]
+    todos = [float(y) for trazo in figura.data for y in trazo.y if pd.notna(y)]
+    amplitud = max(max(todos) - min(todos), 0.2)
+    separacion = amplitud * 0.065
+    posiciones = []
+    for valor in valores:
+        posiciones.append(max(valor, posiciones[-1] + separacion) if posiciones else valor)
+    desplazamiento = sum(a - b for a, b in zip(posiciones, valores)) / len(valores)
+    posiciones = [y - desplazamiento for y in posiciones]
+    abreviados = {
+        "01": "Alimentos y bebidas no alcohólicas", "02": "Bebidas alcohólicas y tabaco",
+        "03": "Prendas de vestir y calzado", "04": "Vivienda, servicios y combustibles",
+        "05": "Equipamiento y mantenimiento del hogar", "06": "Salud", "07": "Transporte",
+        "08": "Comunicación", "09": "Recreación y cultura", "10": "Educación",
+        "11": "Restaurantes y hoteles", "12": "Bienes y servicios varios",
+    }
+    nombres_cortos = {nombres[k]: v for k, v in abreviados.items()}
+    for (valor, trazo), posicion in zip(extremos, posiciones):
+        nombre = nombres_cortos.get(trazo.name, trazo.name)
+        figura.add_shape(type="line", x0=1, x1=1.04, xref="paper", y0=valor, y1=posicion, yref="y",
+                         line=dict(color=trazo.line.color, width=1))
+        figura.add_annotation(x=1.04, xref="paper", y=posicion, yref="y",
+                              text=f"{nombre} · <b>{numero(valor, 3)}</b>", showarrow=False,
+                              font=dict(color=INK, size=11), bgcolor="white", borderpad=2,
+                              xanchor="left", align="left")
+    inferior = min(min(todos), min(posiciones), 1) - amplitud * 0.07
+    superior = max(max(todos), max(posiciones), 1) + amplitud * 0.07
+    figura.update_yaxes(range=[inferior, superior])
+    figura.update_layout(showlegend=False, height=max(440, 42 * len(extremos) + 100),
+                         margin=dict(l=8, r=315, t=20, b=40))
+    return figura
+
+
 def panel_series(series, claves, titulo, nota, identidad):
     """Comparación temática con todas las fechas y un detalle exportable."""
     tabla = pd.concat({SERIES[k].nombre: series[k].set_index("fecha").valor for k in claves}, axis=1, sort=True).sort_index()
@@ -501,12 +544,19 @@ def vista_saldos(series, indices, tema):
 
 
 def vista_actividad(series):
-    panel_series(series, ["emae", "pib_ia"], "Actividad en perspectiva", "Variación interanual · EMAE mensual y PIB trimestral", "actividad-ia")
+    claves = ["emae_nivel", "emae_nivel_sa"]
+    if st.checkbox("Agregar tendencia-ciclo", value=False, key="actividad_tendencia"):
+        claves.append("emae_tendencia")
+    panel_series(series, claves, "Nivel de actividad económica",
+                 "EMAE · serie original y desestacionalizada · índices base 2004=100", "actividad-nivel")
+    st.caption("La serie original conserva la estacionalidad. La desestacionalizada permite seguir el nivel de actividad entre meses.")
     izquierda, derecha = st.columns(2)
     with izquierda:
         panel_series(series, ["emae_sa"], "Pulso mensual", "EMAE · variación desestacionalizada", "actividad-mensual")
     with derecha:
         panel_series(series, ["pib_trim"], "Pulso trimestral", "PIB real · variación desestacionalizada", "actividad-trimestral")
+    panel_series(series, ["emae"], "Actividad · variación interanual", "EMAE original · comparación con el mismo mes del año anterior", "actividad-ia")
+    panel_series(series, ["pib_ia"], "PIB · variación interanual", "PIB real trimestral · comparación con igual trimestre del año anterior", "pib-ia")
     panel_series(series, ["desocupacion"], "Mercado de trabajo", "Desocupación EPH · porcentaje de la población económicamente activa", "desocupacion")
     panel_series(series, ["actividad_eph", "empleo_eph"], "Participación y empleo",
                  "EPH continua · porcentajes sobre la población de los aglomerados urbanos", "actividad-empleo")
@@ -600,29 +650,36 @@ def vista_tasas(series):
 def vista_relativos(indices, nombres):
     with st.container(key="panel_precios_relativos"):
         encabezado("Precios relativos", "Índice de cada rubro dividido por el IPC general · base 1 en el mes elegido", "grafico")
-        izquierda, centro, derecha = st.columns([1, 1, 2])
+        izquierda, centro, fin, derecha = st.columns([1, 1, 1, 2])
         with izquierda:
             grupo = st.selectbox("Apertura del IPC", list(GRUPOS_IPC))
         with centro:
             meses = list(indices.index)
-            base = st.selectbox("Mes base", meses, index=0, format_func=mes)
+            base = st.selectbox("Mes base", meses, index=0, format_func=mes, key="relativos_base")
+        with fin:
+            objetivos = list(indices.index[indices.index >= base])
+            objetivo = st.selectbox("Mes objetivo", objetivos, index=len(objetivos) - 1,
+                                    format_func=mes, key="relativos_objetivo")
         with derecha:
             codigos = GRUPOS_IPC[grupo]
             defecto = ["01", "04", "07"] if grupo == "Divisiones" else list(codigos)
             seleccion = st.multiselect("Rubros en el gráfico", codigos, default=defecto,
                                        format_func=nombres.get, key=f"relativos_{grupo}")
-        tabla = relativos(indices, base)[list(codigos)].rename(columns=nombres)
+        tabla = relativos(indices, base).loc[:objetivo, list(codigos)].rename(columns=nombres)
         st.markdown(f"**Base 1: {mes(base)}** · Evolución hasta {mes(tabla.index[-1])}.")
         if seleccion:
             figura = grafico_aperturas(tabla[[nombres[k] for k in seleccion]], "Índice relativo · base 1", 1, recortar=False)
-            figura.add_annotation(x=1, xref="paper", y=1, text="IPC general = 1", showarrow=False, yshift=12)
+            figura.update_xaxes(range=[base if base < objetivo else base - pd.Timedelta(days=1), objetivo])
+            figura = etiquetar_curvas(figura, nombres)
+            figura.add_annotation(x=0, xref="paper", y=1, text="IPC general = 1", showarrow=False,
+                                  xanchor="left", yshift=12, bgcolor="white")
             mostrar(figura, "ipc-relativo")
         with st.expander("Evolución de los índices · base 1"):
             st.dataframe(tabla.round(3).rename_axis("Mes"), width="stretch")
         st.caption("Todos los rubros parten de 1 en el mes elegido. Índice relativo = (índice del rubro / IPC general) "
                    "dividido por ese cociente en el mes base. 1,20 equivale a un encarecimiento del 20 % frente a la canasta; "
                    "0,80 equivale a un abaratamiento del 20 %. El IPC general permanece en 1.")
-        descarga(tabla.rename_axis("mes").reset_index(), f"precios-relativos-{base:%Y-%m}.csv")
+        descarga(tabla.rename_axis("mes").reset_index(), f"precios-relativos-{base:%Y-%m}-{objetivo:%Y-%m}.csv")
 
 
 def vista_magnitudes(series, indices, tema):

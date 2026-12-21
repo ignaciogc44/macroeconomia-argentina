@@ -30,11 +30,11 @@ La actualización conserva la copia anterior hasta completar la descarga y las v
 ## Lectura del dashboard
 
 - **Panorama** presenta seis indicadores de coyuntura, cuatro gráficos de precios, actividad, tipo de cambio real y crédito real, una senda de inflación del REM y revisiones para un mismo objetivo. El resumen incluye variaciones contra un mes y un año atrás cuando la frecuencia lo permite, así como resultados fiscales acumulados de doce meses como porcentaje del PIB.
-- **Precios e inflación** muestra nivel general, núcleo, regulados y estacionales. Compara inflación interanual con el ritmo mensual y trimestral anualizado. Precios relativos permite elegir un mes base y comparar divisiones, categorías y bienes o servicios frente a la canasta.
+- **Precios e inflación** muestra nivel general, núcleo, regulados y estacionales. Compara inflación interanual con el ritmo mensual y trimestral anualizado. Precios relativos permite elegir mes base y mes objetivo y seguir los índices de divisiones, categorías y bienes o servicios respecto del IPC general. Cada curva lleva nombre y valor al final, con etiquetas separadas y líneas de conexión.
 - **Tipo de cambio y reservas** relaciona cambio nominal, ITCRM, reservas brutas y movimientos identificados.
 - **Tasas** muestra captación, costo del crédito y mercado interbancario en TNA.
 - **Dinero y depósitos** y **Crédito** permiten comparar saldos nominales, saldos reales, crecimiento real interanual y porcentaje del PIB.
-- **Actividad y empleo** integra EMAE, PIB, empleo, participación, desocupación, industria y construcción.
+- **Actividad y empleo** abre con los niveles del EMAE original y desestacionalizado en una misma base 2004=100. La tendencia-ciclo es opcional y está desactivada al inicio. Las tres series se descargan de una misma planilla oficial del INDEC. Las variaciones mensuales e interanuales y el PIB trimestral se presentan debajo, en gráficos separados. Incluye empleo, participación, desocupación, industria y construcción.
 - **Comercio exterior** muestra valores, saldos y variaciones interanuales. Los valores corrientes reflejan precios y cantidades.
 - **Finanzas públicas** compara resultado primario y financiero en pesos corrientes, pesos constantes y porcentaje del PIB.
 - **REM** comienza con una lectura breve de la próxima inflación mensual, dólar y TAMAR, las revisiones de la senda y el escenario anual. Ediciones, revisiones y errores históricos permiten profundizar.
@@ -55,7 +55,7 @@ Esta versión corrige un error del denominador anterior, que sumaba cuatro PIB a
 
 ### Precios
 
-Precio relativo = (índice del rubro / IPC general) del mes dividido por el mismo cociente en el mes base. Todos los rubros parten de 1 en el mes elegido. Un valor de 1,10 equivale a un encarecimiento del rubro frente a la canasta de 10 % desde la base. El gráfico empieza en el mes elegido y conserva todos los meses posteriores.
+Precio relativo = (índice del rubro / IPC general) del mes dividido por el mismo cociente en el mes base. Todos los rubros parten de 1 en el mes elegido. Un valor de 1,10 equivale a un encarecimiento del rubro frente a la canasta de 10 % desde la base. El gráfico incluye desde el mes base hasta el mes objetivo elegido, que puede ser histórico o el último disponible. Las etiquetas y el CSV usan ese mismo intervalo.
 
 **Aperturas de precios y actividad.** La inflación se puede comparar por las 12 divisiones del IPC nacional, categorías y bienes o servicios, con variaciones mensuales e interanuales y descarga CSV. La actividad incorpora las 15 ramas del EMAE y, por separado, impuestos netos de subsidios: índices de volumen físico originales base 2004=100, historia desde 2004, variación interanual y acumulado enero-mes contra igual período del año previo. Estos índices contienen estacionalidad; sus tasas no equivalen a contribuciones al crecimiento. Fuente: [planilla sectorial oficial del INDEC](https://www.indec.gob.ar/ftp/cuadros/economia/sh_emae_actividad_base2004.xls).
 
